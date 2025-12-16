@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №11 Web Workers + History + Canvas</title>
+  <style>
+    body { font-family: Arial; margin: 0; background: #f6f7fb; }
+    .top { background: #111827; color: #fff; padding: 12px 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .top a { color: #cbd5e1; text-decoration: none; padding: 8px 10px; border-radius: 10px; }
+    .top a.active { background: #1f2937; color: #fff; }
+    .btn { padding: 8px 10px; border: 0; border-radius: 10px; cursor: pointer; background: #e5e7eb; color: #111827; }
+    .btn.primary { background: #60a5fa; color: #111827; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+    .box { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 12px; box-shadow: 0 8px 18px rgba(0,0,0,0.04); }
+    h3 { margin: 0 0 10px; }
+    h4 { margin: 0 0 10px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+    input, select { padding: 9px 10px; border-radius: 10px; border: 1px solid #d1d5db; }
+    canvas { width: 100%; height: 360px; border-radius: 14px; border: 1px solid #eee; background: #fff; display: block; }
+    .muted { color: #6b7280; font-size: 12px; }
+    .log { border: 1px solid #eee; border-radius: 12px; padding: 10px; height: 180px; overflow: auto; background: #fafafa; font-size: 12px; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; color: #111827; font-size: 12px; }
+    @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } canvas { height: 280px; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <a href="/" data-link="home">Главная</a>
+    <a href="/canvas" data-link="canvas">Canvas</a>
+    <a href="/worker" data-link="worker">Web Worker</a>
+    <button class="btn" onclick="historyBack()">Назад</button>
+    <button class="btn" onclick="historyForward()">Вперед</button>
+    <span class="pill" id="pathPill"></span>
+  </div>
+
+  <div class="wrap">
+    <div class="box">
+      <div id="view"></div>
+    </div>
+
+    <div class="box">
+      <h4>Статус</h4>
+      <div class="row">
+        <button class="btn primary" onclick="notify()">Уведомление</button>
+        <span id="status" class="muted"></span>
+      </div>
+      <div class="muted">Уведомления работают, если браузер разрешил уведомления для сайта.</div>
+      <div class="row" style="margin-top:14px;">
+        <div class="pill" id="fpsPill">FPS: —</div>
+        <div class="pill" id="workerPill">Worker: —</div>
+      </div>
+      <div class="row">
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const view = document.getElementById("view");
+    const statusEl = document.getElementById("status");
+    const logEl = document.getElementById("log");
+    const fpsPill = document.getElementById("fpsPill");
+    const workerPill = document.getElementById("workerPill");
+    const pathPill = document.getElementById("pathPill");
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function setStatus(t) {
+      statusEl.textContent = t || "";
+    }
+
+    function addLog(t) {
+      const div = document.createElement("div");
+      div.textContent = `[${new Date().toLocaleTimeString()}] ${t}`;
+      logEl.appendChild(div);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function normalizePath(path) {
+      if (!path) return "/";
+      if (path.length > 1 && path.endsWith("/")) return path.slice(0, -1);
+      return path;
+    }
+
+    const routes = {
+      "/": () => `
+        <h3>Главная</h3>
+        <p>Тут есть навигация через History API + кнопки Назад/Вперед. Перейди на Canvas или Web Worker.</p>
+        <div class="row">
+          <button class="btn primary" onclick="go('/canvas')">Открыть Canvas</button>
+          <button class="btn primary" onclick="go('/worker')">Открыть Web Worker</button>
+        </div>
+        <div class="muted">Back/Forward должны менять содержимое без перезагрузки.</div>
+      `,
+      "/canvas": () => `
+        <h3>Canvas + requestAnimationFrame</h3>
+        <div class="row">
+          <button class="btn primary" onclick="toggleAnim()">Старт/Стоп</button>
+          <button class="btn" onclick="clearCanvas()">Очистить</button>
+          <label class="muted">Скорость <input id="speed" type="range" min="0" max="20" step="0.1" value="6" oninput="document.getElementById('speedVal').textContent=this.value"></label>
+          <span class="pill">= <span id="speedVal">6</span></span>
+          <label class="muted">Размер <input id="size" type="range" min="5" max="60" step="1" value="18" oninput="document.getElementById('sizeVal').textContent=this.value"></label>
+          <span class="pill">= <span id="sizeVal">18</span></span>
+        </div>
+        <canvas id="c" width="900" height="360"></canvas>
+        <div class="muted">Можно рисовать ЛКМ на холсте. Анимация шарика работает через requestAnimationFrame.</div>
+      `,
+      "/worker": () => `
+        <h3>Web Worker (фоновые вычисления)</h3>
+        <div class="row">
+          <select id="task">
+            <option value="primes">Подсчет простых чисел до N</option>
+            <option value="fib">Fibonacci(N)</option>
+          </select>
+          <input id="n" type="number" min="1" value="200000" style="width:180px;">
+          <button class="btn primary" onclick="runWorker()">Запустить</button>
+          <button class="btn danger" onclick="stopWorker()" style="background:#b00020;color:#fff;">Остановить</button>
+        </div>
+        <div class="muted">Во время вычислений интерфейс остаётся отзывчивым. Результат приходит из воркера.</div>
+        <div class="row">
+          <div class="pill" id="resultPill">Результат: —</div>
+          <div class="pill" id="timePill">Время: —</div>
+        </div>
+      `
+    };
+
+    function setActive(path) {
+      document.querySelectorAll(".top a").forEach(a => a.classList.remove("active"));
+      const key = path === "/" ? "home" : path.replace("/", "");
+      const active = document.querySelector(`.top a[data-link="${key}"]`);
+      if (active) active.classList.add("active");
+      pathPill.textContent = "URL: " + path;
+    }
+
+    function render(path) {
+      const p = normalizePath(path);
+      view.innerHTML = routes[p] ? routes[p]() : `
+        <h3>404</h3>
+        <p>Страница не найдена: <b>${escapeHtml(p)}</b></p>
+        <div class="row"><button class="btn primary" onclick="go('/')">На главную</button></div>
+      `;
+      setActive(p);
+      if (p === "/canvas") initCanvas();
+      if (p === "/worker") initWorkerUI();
+    }
+
+    function go(path) {
+      const p = normalizePath(path);
+      history.pushState({ path: p }, "", p);
+      addLog("Переход: " + p);
+      render(p);
+    }
+
+    function historyBack() { history.back(); }
+    function historyForward() { history.forward(); }
+
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest("a");
+      if (!a) return;
+      const href = a.getAttribute("href");
+      if (!href || href.startsWith("http")) return;
+      e.preventDefault();
+      go(href);
+    });
+
+    window.addEventListener("popstate", () => {
+      addLog("popstate: " + normalizePath(location.pathname));
+      render(location.pathname);
+    });
+
+    function notify() {
+      if (!("Notification" in window)) {
+        alert("Notifications API не поддерживается");
+        return;
+      }
+      if (Notification.permission === "granted") {
+        new Notification("КТ №11", { body: "Уведомление работает" });
+        return;
+      }
+      if (Notification.permission === "denied") {
+        alert("Уведомления запрещены в браузере");
+        return;
+      }
+      Notification.requestPermission().then(p => {
+        if (p === "granted") {
+          new Notification("КТ №11", { body: "Разрешение получено" });
+        } else {
+          alert("Разрешение не получено");
+        }
+      });
+    }
+
+    let c = null, ctx = null;
+    let animOn = true;
+    let ball = { x: 80, y: 80, vx: 3, vy: 2 };
+    let drawing = false;
+    let lastX = 0, lastY = 0;
+    let lastFrame = performance.now();
+    let fpsCount = 0;
+    let fpsLast = performance.now();
+
+    function initCanvas() {
+      c = document.getElementById("c");
+      if (!c) return;
+      ctx = c.getContext("2d");
+
+      c.onmousedown = (e) => {
+        drawing = true;
+        const r = c.getBoundingClientRect();
+        lastX = e.clientX - r.left;
+        lastY = e.clientY - r.top;
+      };
+
+      window.onmouseup = () => { drawing = false; };
+
+      c.onmousemove = (e) => {
+        if (!drawing) return;
+        const r = c.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(x, y);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        lastX = x;
+        lastY = y;
+      };
+
+      if (animOn) requestAnimationFrame(loop);
+    }
+
+    function clearCanvas() {
+      if (!ctx || !c) return;
+      ctx.clearRect(0, 0, c.width, c.height);
+      addLog("Canvas очищен");
+    }
+
+    function toggleAnim() {
+      animOn = !animOn;
+      addLog("Анимация: " + (animOn ? "вкл" : "выкл"));
+      if (animOn) requestAnimationFrame(loop);
+    }
+
+    function loop(t) {
+      if (!animOn || !ctx || !c) return;
+
+      const speedEl = document.getElementById("speed");
+      const sizeEl = document.getElementById("size");
+      const sp = speedEl ? Number(speedEl.value) : 6;
+      const sz = sizeEl ? Number(sizeEl.value) : 18;
+
+      ctx.save();
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.restore();
+
+      const len = Math.hypot(ball.vx, ball.vy) || 1;
+      const nx = (ball.vx / len) * sp;
+      const ny = (ball.vy / len) * sp;
+
+      ball.x += nx;
+      ball.y += ny;
+
+      if (ball.x - sz < 0) { ball.x = sz; ball.vx *= -1; }
+      if (ball.x + sz > c.width) { ball.x = c.width - sz; ball.vx *= -1; }
+      if (ball.y - sz < 0) { ball.y = sz; ball.vy *= -1; }
+      if (ball.y + sz > c.height) { ball.y = c.height - sz; ball.vy *= -1; }
+
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, sz, 0, Math.PI * 2);
+      ctx.fill();
+
+      fpsCount++;
+      const now = performance.now();
+      if (now - fpsLast >= 500) {
+        const fps = Math.round((fpsCount * 1000) / (now - fpsLast));
+        fpsPill.textContent = "FPS: " + fps;
+        fpsLast = now;
+        fpsCount = 0;
+      }
+
+      lastFrame = t;
+      requestAnimationFrame(loop);
+    }
+
+    let worker = null;
+    let workerStart = 0;
+
+    function initWorkerUI() {
+      document.getElementById("resultPill").textContent = "Результат: —";
+      document.getElementById("timePill").textContent = "Время: —";
+      workerPill.textContent = "Worker: готов";
+    }
+
+    function runWorker() {
+      stopWorker();
+
+      const task = document.getElementById("task").value;
+      const n = Number(document.getElementById("n").value);
+      if (!Number.isFinite(n) || n < 1) {
+        alert("Введите корректное число N");
+        return;
+      }
+
+      try {
+        worker = new Worker("worker.js");
+      } catch (e) {
+        alert("Не удалось создать Web Worker");
+        return;
+      }
+
+      workerStart = performance.now();
+      workerPill.textContent = "Worker: работает";
+      addLog("Worker запущен: " + task + " N=" + n);
+
+      worker.onmessage = (e) => {
+        const msg = e.data || {};
+        if (msg.type === "progress") {
+          workerPill.textContent = "Worker: " + msg.value + "%";
+          return;
+        }
+        if (msg.type === "result") {
+          const dt = Math.round(performance.now() - workerStart);
+          document.getElementById("resultPill").textContent = "Результат: " + msg.value;
+          document.getElementById("timePill").textContent = "Время: " + dt + " мс";
+          workerPill.textContent = "Worker: готов";
+          addLog("Worker завершил работу за " + dt + " мс");
+          try { worker.terminate(); } catch {}
+          worker = null;
+          alert("Вычисления завершены");
+        }
+        if (msg.type === "error") {
+          workerPill.textContent = "Worker: ошибка";
+          addLog("Worker ошибка: " + (msg.value || "unknown"));
+          alert("Ошибка воркера");
+        }
+      };
+
+      worker.onerror = (e) => {
+        workerPill.textContent = "Worker: ошибка";
+        addLog("Worker error: " + (e.message || "unknown"));
+        alert("Ошибка воркера");
+      };
+
+      worker.postMessage({ task, n });
+    }
+
+    function stopWorker() {
+      if (worker) {
+        try { worker.terminate(); } catch {}
+        worker = null;
+        workerPill.textContent = "Worker: остановлен";
+        addLog("Worker остановлен");
+      }
+    }
+
+    window.onload = () => {
+      setStatus("Готово");
+      addLog("Старт");
+      render(location.pathname);
+    };
+  </script>
+</body>
+</html>

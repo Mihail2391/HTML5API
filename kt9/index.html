@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №9 Управление устройствами</title>
+  <style>
+    body { font-family: Arial; padding: 16px; background: #f6f7fb; }
+    .wrap { max-width: 1100px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .box { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 12px; box-shadow: 0 8px 18px rgba(0,0,0,0.04); }
+    h3 { margin: 0 0 12px; }
+    h4 { margin: 0 0 10px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+    input, button { padding: 9px 10px; border-radius: 10px; }
+    input { border: 1px solid #d1d5db; }
+    button { border: 0; cursor: pointer; background: #111827; color: #fff; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    button.danger { background: #b00020; }
+    .muted { color: #6b7280; font-size: 12px; }
+    .status { font-size: 12px; padding: 6px 10px; border-radius: 999px; background: #f3f4f6; color: #111827; display: inline-block; }
+    .drop {
+      border: 2px dashed #c7c9d4;
+      border-radius: 16px;
+      padding: 16px;
+      text-align: center;
+      background: #fafafa;
+      user-select: none;
+    }
+    .drop.drag { border-color: #3b82f6; background: #eef6ff; }
+    .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .card { border: 1px solid #eee; border-radius: 14px; padding: 10px; background: #fff; }
+    .name { font-weight: 800; font-size: 13px; margin-bottom: 6px; }
+    img { max-width: 100%; border-radius: 12px; display: block; }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 0; }
+    video, canvas { width: 100%; border-radius: 14px; border: 1px solid #eee; background: #000; }
+    .full { grid-column: 1 / span 2; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .full { grid-column: 1; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h3>КТ №9. Управление устройствами</h3>
+
+    <div class="grid">
+      <div class="box">
+        <h4>FileReader API (выбор файлов)</h4>
+        <div class="row">
+          <input id="fileInput" type="file" multiple>
+          <button class="secondary" onclick="clearPreviews()">Очистить</button>
+          <span id="fileStatus" class="status">Файлы не выбраны</span>
+        </div>
+        <div class="muted">Показывает изображения и текстовые файлы. Остальные — метаданные.</div>
+        <div id="previews" class="previews"></div>
+      </div>
+
+      <div class="box">
+        <h4>Drag and Drop API (перетаскивание файлов)</h4>
+        <div id="drop" class="drop">
+          Перетащите файлы сюда
+          <div class="muted" style="margin-top:6px;">или используйте выбор файлов слева</div>
+        </div>
+        <div class="muted" id="dropStatus" style="margin-top:10px;">Ожидаю файлы...</div>
+      </div>
+
+      <div class="box">
+        <h4>Geolocation API</h4>
+        <div class="row">
+          <button onclick="getLocation()">Определить местоположение</button>
+          <button class="secondary" onclick="copyCoords()">Копировать</button>
+          <span id="geoStatus" class="status">Нет данных</span>
+        </div>
+        <div class="muted" id="coords">Широта: —, Долгота: —</div>
+      </div>
+
+      <div class="box">
+        <h4>MediaDevices API (веб-камера)</h4>
+        <div class="row">
+          <button onclick="startCam()">Включить камеру</button>
+          <button class="secondary" onclick="stopCam()">Выключить</button>
+          <button onclick="takePhoto()">Сделать фото</button>
+          <button class="secondary" onclick="downloadPhoto()">Скачать PNG</button>
+          <span id="camStatus" class="status">Камера выключена</span>
+        </div>
+        <video id="video" autoplay playsinline></video>
+        <div class="muted" style="margin-top:10px;">Фото сохраняется в canvas ниже.</div>
+        <canvas id="photo" width="640" height="360"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const previews = document.getElementById("previews");
+    const fileStatus = document.getElementById("fileStatus");
+    const drop = document.getElementById("drop");
+    const dropStatus = document.getElementById("dropStatus");
+
+    const geoStatus = document.getElementById("geoStatus");
+    const coordsEl = document.getElementById("coords");
+    let currentLat = null;
+    let currentLon = null;
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("photo");
+    const ctx = canvas.getContext("2d");
+    const camStatus = document.getElementById("camStatus");
+    let stream = null;
+    let hasPhoto = false;
+
+    function setStatus(el, text) {
+      el.textContent = text || "";
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function formatBytes(bytes) {
+      const n = Number(bytes);
+      if (!Number.isFinite(n)) return "";
+      if (n < 1024) return n + " байт";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " КБ";
+      if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " МБ";
+      return (n / (1024 * 1024 * 1024)).toFixed(1) + " ГБ";
+    }
+
+    function clearPreviews() {
+      previews.innerHTML = "";
+      setStatus(fileStatus, "Очищено");
+      dropStatus.textContent = "Ожидаю файлы...";
+    }
+
+    function addCard(title, metaHtml, bodyNode) {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `<div class="name">${escapeHtml(title)}</div>${metaHtml || ""}`;
+      if (bodyNode) card.appendChild(bodyNode);
+      previews.prepend(card);
+    }
+
+    function readAsText(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(r.error);
+        r.readAsText(file);
+      });
+    }
+
+    function readAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function handleFiles(fileList, sourceLabel) {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+
+      setStatus(fileStatus, `Загружено: ${files.length}`);
+      dropStatus.textContent = `Получено файлов: ${files.length} (${sourceLabel})`;
+
+      for (const file of files) {
+        const meta = `<div class="muted">${escapeHtml(file.type || "unknown")} · ${escapeHtml(formatBytes(file.size))}</div>`;
+        try {
+          if (file.type && file.type.startsWith("image/")) {
+            const url = await readAsDataURL(file);
+            const img = new Image();
+            img.src = url;
+            img.onload = () => {};
+            addCard(file.name, meta, img);
+          } else if ((file.type && file.type.startsWith("text/")) || isLikelyText(file.name)) {
+            const text = await readAsText(file);
+            const pre = document.createElement("pre");
+            pre.textContent = text.slice(0, 5000);
+            addCard(file.name, meta, pre);
+          } else {
+            addCard(file.name, meta, null);
+          }
+        } catch (e) {
+          addCard(file.name, `<div class="muted" style="color:#b00020;">Ошибка чтения файла</div>` + meta, null);
+        }
+      }
+    }
+
+    function isLikelyText(name) {
+      const n = String(name || "").toLowerCase();
+      return n.endsWith(".txt") || n.endsWith(".md") || n.endsWith(".csv") || n.endsWith(".json") || n.endsWith(".log");
+    }
+
+    fileInput.addEventListener("change", async (e) => {
+      await handleFiles(e.target.files, "input");
+      fileInput.value = "";
+    });
+
+    drop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      drop.classList.add("drag");
+    });
+
+    drop.addEventListener("dragleave", () => {
+      drop.classList.remove("drag");
+    });
+
+    drop.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      drop.classList.remove("drag");
+      const dt = e.dataTransfer;
+      if (dt && dt.files) {
+        await handleFiles(dt.files, "drag&drop");
+      }
+    });
+
+    function getLocation() {
+      if (!navigator.geolocation) {
+        setStatus(geoStatus, "Не поддерживается");
+        alert("Geolocation API не поддерживается");
+        return;
+      }
+
+      setStatus(geoStatus, "Определяю...");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentLat = pos.coords.latitude;
+          currentLon = pos.coords.longitude;
+          coordsEl.textContent = `Широта: ${currentLat.toFixed(6)}, Долгота: ${currentLon.toFixed(6)}`;
+          setStatus(geoStatus, "Успешно");
+          alert("Местоположение получено");
+        },
+        (err) => {
+          setStatus(geoStatus, "Ошибка");
+          alert("Ошибка геолокации: " + err.message);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    async function copyCoords() {
+      if (currentLat === null || currentLon === null) {
+        alert("Сначала получите координаты");
+        return;
+      }
+      const text = `${currentLat}, ${currentLon}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        alert("Скопировано: " + text);
+      } catch {
+        alert("Не удалось скопировать");
+      }
+    }
+
+    async function startCam() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus(camStatus, "Не поддерживается");
+        alert("MediaDevices API не поддерживается");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        setStatus(camStatus, "Камера включена");
+        alert("Камера включена");
+      } catch (e) {
+        setStatus(camStatus, "Ошибка");
+        alert("Ошибка камеры: " + (e.message || e.name || "unknown"));
+      }
+    }
+
+    function stopCam() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      setStatus(camStatus, "Камера выключена");
+    }
+
+    function takePhoto() {
+      if (!stream) {
+        alert("Сначала включите камеру");
+        return;
+      }
+      const w = video.videoWidth || 640;
+      const h = video.videoHeight || 360;
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(video, 0, 0, w, h);
+      hasPhoto = true;
+      alert("Фото сделано");
+    }
+
+    function downloadPhoto() {
+      if (!hasPhoto) {
+        alert("Сначала сделайте фото");
+        return;
+      }
+      const a = document.createElement("a");
+      a.download = "photo.png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    }
+
+    window.onload = () => {
+      setStatus(fileStatus, "Файлы не выбраны");
+      setStatus(geoStatus, "Нет данных");
+      setStatus(camStatus, "Камера выключена");
+      coordsEl.textContent = "Широта: —, Долгота: —";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+  </script>
+</body>
+</html>

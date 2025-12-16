@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №6 AJAX Fetch WebSockets SSE</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 1100px; }
+    .box { border: 1px solid #ccc; border-radius: 10px; padding: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    button, select, input { padding: 7px; }
+    .muted { color: #666; font-size: 12px; }
+    .list { border: 1px solid #ddd; border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
+    .item { padding: 8px; border-bottom: 1px solid #eee; }
+    .item:last-child { border-bottom: 0; }
+    .title { font-weight: bold; }
+    .chatlog { border: 1px solid #ddd; border-radius: 8px; padding: 10px; height: 260px; overflow: auto; background: #fafafa; }
+    .msg { margin: 6px 0; }
+    .tag { display: inline-block; min-width: 58px; color: #444; font-size: 12px; }
+    .err { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h3>КТ №6. AJAX и Fetch API, WebSockets, Server-Sent Events</h3>
+
+  <div class="grid">
+    <div class="box">
+      <h4>Fetch + Fake API (JSONPlaceholder)</h4>
+      <div class="row">
+        <select id="resource">
+          <option value="users">Пользователи</option>
+          <option value="posts">Посты</option>
+        </select>
+        <button onclick="loadData()">Загрузить</button>
+        <button onclick="clearData()">Очистить</button>
+      </div>
+      <div id="fetchStatus" class="muted"></div>
+      <div id="dataList" class="list"></div>
+    </div>
+
+    <div class="box">
+      <h4>Server-Sent Events (реальные обновления)</h4>
+      <div class="row">
+        <button onclick="startSSE()">Подключить SSE</button>
+        <button onclick="stopSSE()">Отключить SSE</button>
+      </div>
+      <div id="sseStatus" class="muted"></div>
+      <div id="sseList" class="list"></div>
+    </div>
+
+    <div class="box" style="grid-column: 1 / span 2;">
+      <h4>WebSockets чат (Socket.io)</h4>
+      <div class="row">
+        <input id="chatInput" placeholder="Сообщение" style="min-width: 320px;">
+        <button onclick="sendMsg()">Отправить</button>
+        <button onclick="connectWS()">Подключить</button>
+        <button onclick="disconnectWS()">Отключить</button>
+      </div>
+      <div id="wsStatus" class="muted"></div>
+      <div id="chatLog" class="chatlog"></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const apiBase = "https://jsonplaceholder.typicode.com";
+
+    function setText(id, txt, isErr) {
+      const el = document.getElementById(id);
+      el.textContent = txt || "";
+      el.className = isErr ? "muted err" : "muted";
+    }
+
+    function clearData() {
+      document.getElementById("dataList").innerHTML = "";
+      setText("fetchStatus", "");
+    }
+
+    async function loadData() {
+      const res = document.getElementById("resource").value;
+      setText("fetchStatus", "Загрузка...");
+      document.getElementById("dataList").innerHTML = "";
+
+      try {
+        const r = await fetch(`${apiBase}/${res}`, { method: "GET" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const data = await r.json();
+        renderData(res, data);
+        setText("fetchStatus", `Загружено: ${data.length}`);
+      } catch (e) {
+        setText("fetchStatus", "Ошибка загрузки: " + e.message, true);
+      }
+    }
+
+    function renderData(type, data) {
+      const wrap = document.getElementById("dataList");
+      const max = Math.min(30, data.length);
+
+      for (let i = 0; i < max; i++) {
+        const d = data[i];
+        const div = document.createElement("div");
+        div.className = "item";
+
+        if (type === "users") {
+          div.innerHTML = `<div class="title">${escapeHtml(d.name || "")}</div>
+                           <div>${escapeHtml(d.email || "")}</div>
+                           <div class="muted">${escapeHtml((d.address && d.address.city) ? d.address.city : "")}</div>`;
+        } else {
+          div.innerHTML = `<div class="title">#${d.id} ${escapeHtml(d.title || "")}</div>
+                           <div>${escapeHtml(d.body || "")}</div>`;
+        }
+
+        wrap.appendChild(div);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    let es = null;
+
+    function startSSE() {
+      stopSSE();
+      setText("sseStatus", "Подключение...");
+
+      try {
+        es = new EventSource("/events");
+
+        es.onopen = () => setText("sseStatus", "SSE подключено");
+        es.onerror = () => setText("sseStatus", "Ошибка SSE или сервер недоступен", true);
+
+        es.addEventListener("newpost", (ev) => {
+          let data;
+          try { data = JSON.parse(ev.data); } catch { data = { title: ev.data }; }
+          addSSEItem(data);
+        });
+      } catch (e) {
+        setText("sseStatus", "Ошибка SSE: " + e.message, true);
+      }
+    }
+
+    function stopSSE() {
+      if (es) {
+        es.close();
+        es = null;
+        setText("sseStatus", "SSE отключено");
+      }
+    }
+
+    function addSSEItem(d) {
+      const wrap = document.getElementById("sseList");
+      const div = document.createElement("div");
+      div.className = "item";
+      div.innerHTML = `<div class="title">${escapeHtml(d.title || "Обновление")}</div>
+                       <div>${escapeHtml(d.body || "")}</div>`;
+      wrap.prepend(div);
+      while (wrap.children.length > 30) wrap.removeChild(wrap.lastChild);
+    }
+
+    let socket = null;
+
+    function connectWS() {
+      disconnectWS();
+      setText("wsStatus", "Подключение...");
+
+      try {
+        socket = io();
+
+        socket.on("connect", () => setText("wsStatus", "WebSocket подключено"));
+        socket.on("disconnect", () => setText("wsStatus", "WebSocket отключено", true));
+        socket.on("connect_error", () => setText("wsStatus", "Ошибка WebSocket", true));
+
+        socket.on("system", (m) => addChat("Система", m.text || ""));
+        socket.on("chat:msg", (m) => addChat(m.time || "Время", m.text || ""));
+      } catch (e) {
+        setText("wsStatus", "Ошибка WebSocket: " + e.message, true);
+      }
+    }
+
+    function disconnectWS() {
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+        setText("wsStatus", "WebSocket отключено", true);
+      }
+    }
+
+    function sendMsg() {
+      const inp = document.getElementById("chatInput");
+      const text = inp.value;
+      inp.value = "";
+      if (!socket || !socket.connected) {
+        alert("Сначала подключите WebSocket");
+        return;
+      }
+      socket.emit("chat:msg", text);
+    }
+
+    function addChat(tag, text) {
+      const log = document.getElementById("chatLog");
+      const div = document.createElement("div");
+      div.className = "msg";
+      div.innerHTML = `<span class="tag">${escapeHtml(tag)}</span> ${escapeHtml(text)}`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    window.onload = () => {
+      setText("fetchStatus", "Выберите ресурс и нажмите Загрузить");
+      setText("sseStatus", "Нажмите Подключить SSE");
+      setText("wsStatus", "Нажмите Подключить");
+    };
+  </script>
+</body>
+</html>

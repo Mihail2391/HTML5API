@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №2 WebStorage</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    table { border-collapse: collapse; width: 500px; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 6px; }
+    span { cursor: pointer; color: red; font-weight: bold; }
+    input, button, select { padding: 5px; margin-right: 5px; }
+  </style>
+</head>
+
+<body>
+  <select id="storageSelect" onchange="getStorage()">
+    <option value="local" selected>localStorage</option>
+    <option value="session">sessionStorage</option>
+  </select>
+
+  <input id="keyInput" placeholder="Ключ">
+  <input id="valueInput" placeholder="Значение">
+  <button onclick="saveItem()">Сохранить</button>
+  <button onclick="clearStorage()">Очистить</button>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Ключ</th>
+        <th>Значение</th>
+        <th>Удалить</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+
+  <script>
+    const emptyHeader = "Хранилище пустое";
+    let currentStorage = localStorage;
+
+    function updateTable() {
+      const tbody = document.getElementById("tbody");
+      tbody.innerHTML = "";
+
+      if (currentStorage.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.textContent = emptyHeader;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      for (let i = 0; i < currentStorage.length; i++) {
+        const key = currentStorage.key(i);
+        const value = currentStorage.getItem(key);
+
+        const tr = document.createElement("tr");
+
+        const tdKey = document.createElement("td");
+        tdKey.textContent = key;
+
+        const tdVal = document.createElement("td");
+        tdVal.textContent = value;
+
+        const tdDel = document.createElement("td");
+        const span = document.createElement("span");
+        span.textContent = "X";
+        span.onclick = () => deleteItem(key);
+        tdDel.appendChild(span);
+
+        tr.appendChild(tdKey);
+        tr.appendChild(tdVal);
+        tr.appendChild(tdDel);
+
+        tbody.appendChild(tr);
+      }
+    }
+
+    window.onload = updateTable;
+
+    function getStorage() {
+      const select = document.getElementById("storageSelect").value;
+      currentStorage = select === "session" ? sessionStorage : localStorage;
+      updateTable();
+    }
+
+    function saveItem() {
+      const key = document.getElementById("keyInput").value;
+      const value = document.getElementById("valueInput").value;
+      if (key === "") return;
+      currentStorage.setItem(key, value);
+      updateTable();
+    }
+
+    function deleteItem(key) {
+      currentStorage.removeItem(key);
+      updateTable();
+    }
+
+    function clearStorage() {
+      if (confirm("Вы уверены, что хотите полностью очистить локальное хранилище?")) {
+        currentStorage.clear();
+      }
+      updateTable();
+    }
+  </script>
+</body>
+</html>

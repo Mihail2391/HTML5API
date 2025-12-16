@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №5 Аудио Видео Canvas Изображения</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 1100px; }
+    .box { border: 1px solid #ccc; border-radius: 10px; padding: 12px; }
+    h3 { margin: 0 0 10px; }
+    h4 { margin: 0 0 10px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    button, input[type="range"] { cursor: pointer; }
+    button { padding: 7px 10px; }
+    input[type="file"] { padding: 6px; }
+    .muted { color: #666; font-size: 12px; }
+    canvas { border: 1px solid #ddd; border-radius: 8px; display: block; max-width: 100%; background: #fff; }
+    video { width: 100%; max-height: 260px; background: #000; border-radius: 8px; }
+    audio { width: 100%; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { font-size: 12px; color: #333; }
+  </style>
+</head>
+<body>
+  <h3>КТ №5. Работа с аудио, видео, изображениями</h3>
+
+  <div class="grid">
+    <div class="box">
+      <h4>Аудио</h4>
+      <div class="row">
+        <input id="audioFile" type="file" accept="audio/*">
+        <button onclick="audioPlay()">▶</button>
+        <button onclick="audioPause()">⏸</button>
+        <label>Громкость <input id="audioVol" type="range" min="0" max="1" step="0.01" value="1" oninput="audioSetVol()"></label>
+      </div>
+      <audio id="audio" preload="metadata"></audio>
+      <div class="muted" id="audioInfo">Файл не выбран</div>
+    </div>
+
+    <div class="box">
+      <h4>Видео</h4>
+      <div class="row">
+        <input id="videoFile" type="file" accept="video/*">
+        <button onclick="videoPlay()">▶</button>
+        <button onclick="videoPause()">⏸</button>
+        <label>Громкость <input id="videoVol" type="range" min="0" max="1" step="0.01" value="1" oninput="videoSetVol()"></label>
+      </div>
+      <video id="video" playsinline></video>
+      <div class="muted" id="videoInfo">Файл не выбран</div>
+    </div>
+
+    <div class="box">
+      <h4>Canvas: рисование + анимация</h4>
+      <div class="row">
+        <button onclick="toggleAnim()">Старт/Стоп</button>
+        <button onclick="clearDraw()">Очистить</button>
+        <label>Скорость <input id="speed" type="range" min="0" max="15" step="0.1" value="4" oninput="speedVal.textContent=this.value"></label>
+        <span class="muted">= <span id="speedVal">4</span></span>
+        <label>Размер <input id="ballSize" type="range" min="5" max="50" step="1" value="18" oninput="sizeVal.textContent=this.value"></label>
+        <span class="muted">= <span id="sizeVal">18</span></span>
+      </div>
+      <canvas id="animCanvas" width="520" height="260"></canvas>
+      <div class="muted">ЛКМ рисовать по canvas. Анимация — шарик (управляй скоростью и размером).</div>
+    </div>
+
+    <div class="box">
+      <h4>Изображения: загрузка + фильтры + обрезка/размер + сохранение</h4>
+      <div class="row">
+        <input id="imgFile" type="file" accept="image/*">
+        <button onclick="applyImage()">Применить</button>
+        <button onclick="resetImage()">Сброс</button>
+        <button onclick="downloadImage()">Сохранить PNG</button>
+      </div>
+
+      <div class="two">
+        <div>
+          <div class="row">
+            <label>Ширина <input id="imgW" type="range" min="100" max="800" step="1" value="420" oninput="wVal.textContent=this.value"></label>
+            <span class="muted">= <span id="wVal">420</span></span>
+          </div>
+          <div class="row">
+            <label>Высота <input id="imgH" type="range" min="100" max="600" step="1" value="260" oninput="hVal.textContent=this.value"></label>
+            <span class="muted">= <span id="hVal">260</span></span>
+          </div>
+          <div class="row">
+            <label>Обрезка X <input id="cropX" type="range" min="0" max="0" step="1" value="0" oninput="cxVal.textContent=this.value"></label>
+            <span class="muted">= <span id="cxVal">0</span></span>
+          </div>
+          <div class="row">
+            <label>Обрезка Y <input id="cropY" type="range" min="0" max="0" step="1" value="0" oninput="cyVal.textContent=this.value"></label>
+            <span class="muted">= <span id="cyVal">0</span></span>
+          </div>
+          <div class="row">
+            <label>Обрезка W <input id="cropW" type="range" min="10" max="10" step="1" value="10" oninput="cwVal.textContent=this.value"></label>
+            <span class="muted">= <span id="cwVal">0</span></span>
+          </div>
+          <div class="row">
+            <label>Обрезка H <input id="cropH" type="range" min="10" max="10" step="1" value="10" oninput="chVal.textContent=this.value"></label>
+            <span class="muted">= <span id="chVal">0</span></span>
+          </div>
+        </div>
+
+        <div>
+          <div class="row">
+            <label>Яркость <input id="bright" type="range" min="0" max="200" step="1" value="100" oninput="bVal.textContent=this.value"></label>
+            <span class="muted">= <span id="bVal">100</span>%</span>
+          </div>
+          <div class="row">
+            <label>Контраст <input id="contrast" type="range" min="0" max="200" step="1" value="100" oninput="cVal.textContent=this.value"></label>
+            <span class="muted">= <span id="cVal">100</span>%</span>
+          </div>
+          <div class="row">
+            <label>Насыщенность <input id="saturate" type="range" min="0" max="300" step="1" value="100" oninput="sVal.textContent=this.value"></label>
+            <span class="muted">= <span id="sVal">100</span>%</span>
+          </div>
+          <div class="row">
+            <label>Размытие <input id="blur" type="range" min="0" max="10" step="0.1" value="0" oninput="blVal.textContent=this.value"></label>
+            <span class="muted">= <span id="blVal">0</span>px</span>
+          </div>
+          <div class="row">
+            <label>Серый <input id="gray" type="range" min="0" max="100" step="1" value="0" oninput="gVal.textContent=this.value"></label>
+            <span class="muted">= <span id="gVal">0</span>%</span>
+          </div>
+        </div>
+      </div>
+
+      <canvas id="imgCanvas" width="420" height="260"></canvas>
+      <div class="muted" id="imgInfo">Картинка не выбрана</div>
+    </div>
+  </div>
+
+  <script>
+    const audioEl = document.getElementById("audio");
+    const videoEl = document.getElementById("video");
+
+    let audioUrl = null;
+    let videoUrl = null;
+
+    document.getElementById("audioFile").addEventListener("change", (e) => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      audioUrl = URL.createObjectURL(f);
+      audioEl.src = audioUrl;
+      document.getElementById("audioInfo").textContent = `Выбрано: ${f.name}`;
+    });
+
+    document.getElementById("videoFile").addEventListener("change", (e) => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      videoUrl = URL.createObjectURL(f);
+      videoEl.src = videoUrl;
+      document.getElementById("videoInfo").textContent = `Выбрано: ${f.name}`;
+    });
+
+    function audioPlay() { if (audioEl.src) audioEl.play(); }
+    function audioPause() { audioEl.pause(); }
+    function audioSetVol() { audioEl.volume = Number(document.getElementById("audioVol").value); }
+
+    function videoPlay() { if (videoEl.src) videoEl.play(); }
+    function videoPause() { videoEl.pause(); }
+    function videoSetVol() { videoEl.volume = Number(document.getElementById("videoVol").value); }
+
+    const canvas = document.getElementById("animCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let drawing = false;
+    let lastX = 0, lastY = 0;
+
+    canvas.addEventListener("mousedown", (e) => {
+      drawing = true;
+      const r = canvas.getBoundingClientRect();
+      lastX = e.clientX - r.left;
+      lastY = e.clientY - r.top;
+    });
+
+    window.addEventListener("mouseup", () => drawing = false);
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (!drawing) return;
+      const r = canvas.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(x, y);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      lastX = x;
+      lastY = y;
+    });
+
+    function clearDraw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    let animOn = true;
+    let ball = { x: 60, y: 60, vx: 3, vy: 2 };
+
+    function toggleAnim() {
+      animOn = !animOn;
+      if (animOn) requestAnimationFrame(loop);
+    }
+
+    function loop() {
+      if (!animOn) return;
+
+      const sp = Number(document.getElementById("speed").value);
+      const sz = Number(document.getElementById("ballSize").value);
+
+      ctx.save();
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+
+      const len = Math.hypot(ball.vx, ball.vy) || 1;
+      const nx = (ball.vx / len) * sp;
+      const ny = (ball.vy / len) * sp;
+
+      ball.x += nx;
+      ball.y += ny;
+
+      if (ball.x - sz < 0) { ball.x = sz; ball.vx *= -1; }
+      if (ball.x + sz > canvas.width) { ball.x = canvas.width - sz; ball.vx *= -1; }
+      if (ball.y - sz < 0) { ball.y = sz; ball.vy *= -1; }
+      if (ball.y + sz > canvas.height) { ball.y = canvas.height - sz; ball.vy *= -1; }
+
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, sz, 0, Math.PI * 2);
+      ctx.fill();
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+
+    const imgCanvas = document.getElementById("imgCanvas");
+    const imgCtx = imgCanvas.getContext("2d");
+    let imgObj = new Image();
+    let imgUrl = null;
+    let imgReady = false;
+
+    document.getElementById("imgFile").addEventListener("change", (e) => {
+      if (imgUrl) URL.revokeObjectURL(imgUrl);
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      imgUrl = URL.createObjectURL(f);
+      imgObj = new Image();
+      imgReady = false;
+
+      imgObj.onload = () => {
+        imgReady = true;
+        document.getElementById("imgInfo").textContent = `Выбрано: ${f.name} (${imgObj.naturalWidth}x${imgObj.naturalHeight})`;
+        syncCropRanges();
+        applyImage();
+      };
+
+      imgObj.src = imgUrl;
+    });
+
+    function syncCropRanges() {
+      const nx = imgObj.naturalWidth || 0;
+      const ny = imgObj.naturalHeight || 0;
+
+      const cropX = document.getElementById("cropX");
+      const cropY = document.getElementById("cropY");
+      const cropW = document.getElementById("cropW");
+      const cropH = document.getElementById("cropH");
+
+      cropX.max = Math.max(0, nx - 1);
+      cropY.max = Math.max(0, ny - 1);
+
+      const xVal = Number(cropX.value || 0);
+      const yVal = Number(cropY.value || 0);
+
+      cropW.min = 10;
+      cropH.min = 10;
+      cropW.max = Math.max(10, nx - xVal);
+      cropH.max = Math.max(10, ny - yVal);
+
+      if (Number(cropW.value) > Number(cropW.max)) cropW.value = cropW.max;
+      if (Number(cropH.value) > Number(cropH.max)) cropH.value = cropH.max;
+
+      cxVal.textContent = cropX.value;
+      cyVal.textContent = cropY.value;
+      cwVal.textContent = cropW.value;
+      chVal.textContent = cropH.value;
+    }
+
+    ["cropX","cropY","cropW","cropH"].forEach(id => {
+      document.getElementById(id).addEventListener("input", () => {
+        syncCropRanges();
+        applyImage();
+      });
+    });
+
+    ["imgW","imgH","bright","contrast","saturate","blur","gray"].forEach(id => {
+      document.getElementById(id).addEventListener("input", () => applyImage());
+    });
+
+    function filtersString() {
+      const b = Number(document.getElementById("bright").value);
+      const c = Number(document.getElementById("contrast").value);
+      const s = Number(document.getElementById("saturate").value);
+      const bl = Number(document.getElementById("blur").value);
+      const g = Number(document.getElementById("gray").value);
+      return `brightness(${b}%) contrast(${c}%) saturate(${s}%) blur(${bl}px) grayscale(${g}%)`;
+    }
+
+    function applyImage() {
+      if (!imgReady) return;
+
+      const outW = Number(document.getElementById("imgW").value);
+      const outH = Number(document.getElementById("imgH").value);
+
+      imgCanvas.width = outW;
+      imgCanvas.height = outH;
+
+      const x = Number(document.getElementById("cropX").value);
+      const y = Number(document.getElementById("cropY").value);
+      const w = Number(document.getElementById("cropW").value);
+      const h = Number(document.getElementById("cropH").value);
+
+      imgCtx.clearRect(0, 0, outW, outH);
+      imgCtx.filter = filtersString();
+      imgCtx.drawImage(imgObj, x, y, w, h, 0, 0, outW, outH);
+      imgCtx.filter = "none";
+    }
+
+    function resetImage() {
+      document.getElementById("bright").value = 100; bVal.textContent = "100";
+      document.getElementById("contrast").value = 100; cVal.textContent = "100";
+      document.getElementById("saturate").value = 100; sVal.textContent = "100";
+      document.getElementById("blur").value = 0; blVal.textContent = "0";
+      document.getElementById("gray").value = 0; gVal.textContent = "0";
+
+      if (imgReady) {
+        document.getElementById("cropX").value = 0;
+        document.getElementById("cropY").value = 0;
+        document.getElementById("imgW").value = 420; wVal.textContent = "420";
+        document.getElementById("imgH").value = 260; hVal.textContent = "260";
+        syncCropRanges();
+        applyImage();
+      }
+    }
+
+    function downloadImage() {
+      if (!imgReady) {
+        alert("Сначала выберите изображение");
+        return;
+      }
+      const a = document.createElement("a");
+      a.download = "result.png";
+      a.href = imgCanvas.toDataURL("image/png");
+      a.click();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №10 Мини-SPA</title>
+  <style>
+    body { font-family: Arial; margin: 0; background: #f6f7fb; }
+    .app { max-width: 980px; margin: 0 auto; padding: 16px; }
+    .nav { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 12px 16px; background: #111827; }
+    .nav a { color: #cbd5e1; text-decoration: none; padding: 8px 10px; border-radius: 10px; }
+    .nav a.active { background: #1f2937; color: #fff; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 16px; box-shadow: 0 8px 18px rgba(0,0,0,0.04); }
+    h3 { margin: 0 0 10px; }
+    .muted { color: #6b7280; font-size: 12px; margin-top: 8px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    input, textarea, button { padding: 10px; border-radius: 12px; border: 1px solid #d1d5db; font-family: inherit; }
+    textarea { width: 100%; min-height: 100px; }
+    button { cursor: pointer; background: #111827; color: #fff; border: 0; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; color: #111827; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <a href="/" data-link="home">Главная</a>
+    <a href="/about" data-link="about">О нас</a>
+    <a href="/contacts" data-link="contacts">Контакты</a>
+  </div>
+
+  <div class="app">
+    <div id="view" class="card"></div>
+    <div class="muted">Адрес меняется через History API, обновление без перезагрузки, Back/Forward поддерживаются.</div>
+  </div>
+
+  <script>
+    const routes = {
+      "/": () => `
+        <h3>Главная</h3>
+        <div class="pill">Мини-SPA без фреймворков</div>
+        <p>Это одностраничное приложение. Переключение страниц происходит без перезагрузки.</p>
+        <div class="row">
+          <button onclick="go('/about')">Перейти в "О нас"</button>
+          <button onclick="go('/contacts')">Перейти в "Контакты"</button>
+        </div>
+      `,
+      "/about": () => `
+        <h3>О нас</h3>
+        <p>Страница подгружается через JavaScript. URL меняется через <b>history.pushState</b>.</p>
+        <ul>
+          <li>Без фреймворков</li>
+          <li>Навигация без перезагрузки</li>
+          <li>Работают кнопки Назад/Вперёд</li>
+        </ul>
+      `,
+      "/contacts": () => `
+        <h3>Контакты</h3>
+        <p>Пример формы (не отправляет на сервер).</p>
+        <div class="row">
+          <input id="name" placeholder="Имя">
+          <input id="email" placeholder="Email">
+        </div>
+        <div class="row" style="width:100%;">
+          <textarea id="msg" placeholder="Сообщение"></textarea>
+        </div>
+        <div class="row">
+          <button onclick="fakeSend()">Отправить</button>
+        </div>
+      `
+    };
+
+    const view = document.getElementById("view");
+
+    function normalizePath(path) {
+      if (!path) return "/";
+      if (path.length > 1 && path.endsWith("/")) return path.slice(0, -1);
+      return path;
+    }
+
+    function setActive(path) {
+      const links = document.querySelectorAll(".nav a");
+      links.forEach(a => a.classList.remove("active"));
+      const key = path === "/" ? "home" : path.replace("/", "");
+      const active = document.querySelector(`.nav a[data-link="${key}"]`);
+      if (active) active.classList.add("active");
+    }
+
+    function render(path) {
+      const p = normalizePath(path);
+      const page = routes[p] ? routes[p]() : `
+        <h3>404</h3>
+        <p>Страница не найдена: <b>${escapeHtml(p)}</b></p>
+        <div class="row"><button onclick="go('/')">На главную</button></div>
+      `;
+      view.innerHTML = page;
+      setActive(p);
+    }
+
+    function go(path) {
+      const p = normalizePath(path);
+      history.pushState({ path: p }, "", p);
+      render(p);
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function fakeSend() {
+      const name = (document.getElementById("name")?.value || "").trim();
+      const email = (document.getElementById("email")?.value || "").trim();
+      const msg = (document.getElementById("msg")?.value || "").trim();
+      if (!name || !email || !msg) {
+        alert("Заполните все поля");
+        return;
+      }
+      alert("Сообщение отправлено (демо)");
+    }
+
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest("a");
+      if (!a) return;
+      const href = a.getAttribute("href");
+      if (!href) return;
+      if (href.startsWith("http")) return;
+      e.preventDefault();
+      go(href);
+    });
+
+    window.addEventListener("popstate", () => {
+      render(location.pathname);
+    });
+
+    window.onload = () => {
+      render(location.pathname);
+    };
+  </script>
+</body>
+</html>

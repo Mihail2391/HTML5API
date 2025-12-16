@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №4 Геолокация и Хранилища</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    button, input { padding: 8px; }
+    .box { border: 1px solid #ccc; padding: 12px; border-radius: 8px; max-width: 900px; margin-top: 12px; }
+    .muted { color: #666; }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 8px; vertical-align: top; }
+    h3 { margin: 0 0 10px; }
+    h4 { margin: 0 0 8px; }
+    .small { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h3>КТ №4. Геолокация и Хранилища</h3>
+
+  <div class="box">
+    <div class="row">
+      <button onclick="getLocation()">Определить местоположение</button>
+      <div id="coords" class="muted">Координаты: нет</div>
+    </div>
+    <div class="row">
+      <input id="commentInput" placeholder="Комментарий" style="min-width: 320px;">
+      <button onclick="saveToLocal()">Сохранить в LocalStorage</button>
+      <button onclick="saveToDB()">Сохранить в IndexedDB</button>
+    </div>
+    <div class="muted small" id="status"></div>
+  </div>
+
+  <div class="box">
+    <h4>LocalStorage</h4>
+    <button onclick="renderLocal()">Обновить список LocalStorage</button>
+    <div id="localWrap"></div>
+  </div>
+
+  <div class="box">
+    <h4>IndexedDB</h4>
+    <button onclick="renderDB()">Обновить список IndexedDB</button>
+    <div id="dbWrap"></div>
+  </div>
+
+  <script>
+    let currentLat = null;
+    let currentLon = null;
+
+    const lsKey = "kt4_locations";
+
+    const dbName = "kt4_db";
+    const storeName = "geo_comments";
+    let db = null;
+
+    function setStatus(text) {
+      document.getElementById("status").textContent = text || "";
+    }
+
+    function updateCoordsUI() {
+      const el = document.getElementById("coords");
+      if (currentLat === null || currentLon === null) {
+        el.textContent = "Координаты: нет";
+      } else {
+        el.textContent = `Координаты: ${currentLat.toFixed(6)}, ${currentLon.toFixed(6)}`;
+      }
+    }
+
+    function getLocation() {
+      setStatus("");
+      if (!navigator.geolocation) {
+        alert("Geolocation API не поддерживается");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentLat = pos.coords.latitude;
+          currentLon = pos.coords.longitude;
+          updateCoordsUI();
+          setStatus("Местоположение определено");
+        },
+        (err) => {
+          setStatus("");
+          alert("Не удалось получить местоположение: " + err.message);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    function readLocalArray() {
+      try {
+        const raw = localStorage.getItem(lsKey);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function writeLocalArray(arr) {
+      localStorage.setItem(lsKey, JSON.stringify(arr));
+    }
+
+    function requireCoords() {
+      if (currentLat === null || currentLon === null) {
+        alert("Сначала нажмите 'Определить местоположение'");
+        return false;
+      }
+      return true;
+    }
+
+    function saveToLocal() {
+      setStatus("");
+      const comment = document.getElementById("commentInput").value.trim();
+      if (!comment) {
+        alert("Введите комментарий");
+        return;
+      }
+      if (!requireCoords()) return;
+
+      const arr = readLocalArray();
+      arr.push({
+        id: Date.now(),
+        comment,
+        lat: currentLat,
+        lon: currentLon,
+        time: new Date().toLocaleString()
+      });
+      writeLocalArray(arr);
+      alert("Сохранено в LocalStorage");
+      renderLocal();
+    }
+
+    function renderLocal() {
+      const wrap = document.getElementById("localWrap");
+      const arr = readLocalArray().slice().reverse();
+
+      if (arr.length === 0) {
+        wrap.innerHTML = "<div class='muted'>Пока пусто</div>";
+        return;
+      }
+
+      let html = "<table><thead><tr><th>Время</th><th>Комментарий</th><th>Широта</th><th>Долгота</th></tr></thead><tbody>";
+      for (const item of arr) {
+        html += `<tr>
+          <td>${escapeHtml(item.time || "")}</td>
+          <td>${escapeHtml(item.comment || "")}</td>
+          <td>${formatNum(item.lat)}</td>
+          <td>${formatNum(item.lon)}</td>
+        </tr>`;
+      }
+      html += "</tbody></table>";
+      wrap.innerHTML = html;
+    }
+
+    function formatNum(x) {
+      const n = Number(x);
+      if (!Number.isFinite(n)) return "";
+      return n.toFixed(6);
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(dbName, 1);
+
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(storeName)) {
+            database.createObjectStore(storeName, { keyPath: "id", autoIncrement: true });
+          }
+        };
+
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve(db);
+        };
+
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    async function saveToDB() {
+      setStatus("");
+      const comment = document.getElementById("commentInput").value.trim();
+      if (!comment) {
+        alert("Введите комментарий");
+        return;
+      }
+      if (!requireCoords()) return;
+
+      try {
+        if (!db) await openDB();
+        const tx = db.transaction(storeName, "readwrite");
+        const store = tx.objectStore(storeName);
+
+        const item = {
+          comment,
+          lat: currentLat,
+          lon: currentLon,
+          time: new Date().toLocaleString()
+        };
+
+        const req = store.add(item);
+
+        req.onsuccess = () => {
+          alert("Сохранено в IndexedDB");
+          renderDB();
+        };
+
+        req.onerror = (e) => {
+          console.error(e.target.error);
+          alert("Ошибка при сохранении в IndexedDB");
+        };
+      } catch (e) {
+        console.error(e);
+        alert("Ошибка открытия IndexedDB");
+      }
+    }
+
+    async function renderDB() {
+      const wrap = document.getElementById("dbWrap");
+      wrap.innerHTML = "<div class='muted'>Загрузка...</div>";
+
+      try {
+        if (!db) await openDB();
+        const tx = db.transaction(storeName, "readonly");
+        const store = tx.objectStore(storeName);
+        const req = store.getAll();
+
+        req.onsuccess = () => {
+          const items = (req.result || []).slice().reverse();
+          if (items.length === 0) {
+            wrap.innerHTML = "<div class='muted'>Пока пусто</div>";
+            return;
+          }
+
+          let html = "<table><thead><tr><th>Время</th><th>Комментарий</th><th>Широта</th><th>Долгота</th></tr></thead><tbody>";
+          for (const item of items) {
+            html += `<tr>
+              <td>${escapeHtml(item.time || "")}</td>
+              <td>${escapeHtml(item.comment || "")}</td>
+              <td>${formatNum(item.lat)}</td>
+              <td>${formatNum(item.lon)}</td>
+            </tr>`;
+          }
+          html += "</tbody></table>";
+          wrap.innerHTML = html;
+        };
+
+        req.onerror = (e) => {
+          console.error(e.target.error);
+          wrap.innerHTML = "<div class='muted'>Ошибка чтения IndexedDB</div>";
+        };
+      } catch (e) {
+        console.error(e);
+        wrap.innerHTML = "<div class='muted'>Ошибка открытия IndexedDB</div>";
+      }
+    }
+
+    window.onload = async () => {
+      updateCoordsUI();
+      renderLocal();
+      try { await openDB(); } catch {}
+      renderDB();
+    };
+  </script>
+</body>
+</html>

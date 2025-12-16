@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Галерея файлов</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    .wrap { max-width: 980px; }
+    .drop {
+      border: 2px dashed #bbb;
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      user-select: none;
+      background: #fafafa;
+    }
+    .drop.drag { border-color: #3b82f6; background: #eef6ff; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+    input, select, button { padding: 8px; }
+    button { cursor: pointer; }
+    .muted { color: #666; font-size: 12px; }
+    .list { margin-top: 10px; }
+    .item { padding: 10px 0; border-bottom: 1px solid #eee; }
+    .name { font-weight: bold; }
+    a { color: #2563eb; }
+    .danger { color: #b00020; }
+    .pill { display: inline-block; padding: 2px 8px; border: 1px solid #ddd; border-radius: 999px; font-size: 12px; color: #333; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h3>Галерея файлов</h3>
+
+    <div id="drop" class="drop">
+      Перетащите файлы сюда
+      <div class="muted" style="margin-top:6px;">или выберите через кнопку ниже</div>
+    </div>
+
+    <div class="row">
+      <input id="fileInput" type="file" multiple>
+      <button onclick="clearAll()">Очистить localStorage</button>
+      <span id="status" class="muted"></span>
+    </div>
+
+    <div class="row">
+      <select id="typeFilter" onchange="render()">
+        <option value="">Фильтр по типу</option>
+      </select>
+
+      <input id="sizeFilter" type="number" min="0" placeholder="Фильтр по размеру (байт)" oninput="render()">
+      <select id="sizeMode" onchange="render()">
+        <option value="max">≤</option>
+        <option value="min">≥</option>
+      </select>
+
+      <button onclick="resetFilters()">Сброс фильтров</button>
+    </div>
+
+    <div class="muted">
+      Сохранение идёт в localStorage как DataURL (base64). Большие файлы могут не поместиться.
+    </div>
+
+    <div id="list" class="list"></div>
+  </div>
+
+  <script>
+    const LS_KEY = "kt7_files";
+    const drop = document.getElementById("drop");
+    const fileInput = document.getElementById("fileInput");
+    const statusEl = document.getElementById("status");
+    const typeFilter = document.getElementById("typeFilter");
+    const sizeFilter = document.getElementById("sizeFilter");
+    const sizeMode = document.getElementById("sizeMode");
+    const listEl = document.getElementById("list");
+
+    function setStatus(text, isErr) {
+      statusEl.textContent = text || "";
+      statusEl.className = isErr ? "muted danger" : "muted";
+    }
+
+    function loadFiles() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveFiles(arr) {
+      localStorage.setItem(LS_KEY, JSON.stringify(arr));
+    }
+
+    function formatBytes(bytes) {
+      const n = Number(bytes);
+      if (!Number.isFinite(n)) return "";
+      if (n < 1024) return n + " байт";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " КБ";
+      if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " МБ";
+      return (n / (1024 * 1024 * 1024)).toFixed(1) + " ГБ";
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function updateTypeOptions(files) {
+      const prev = typeFilter.value;
+      const types = Array.from(new Set(files.map(f => f.type || "unknown"))).sort((a,b)=>a.localeCompare(b));
+      typeFilter.innerHTML = `<option value="">Фильтр по типу</option>` + types.map(t => {
+        const label = t === "unknown" ? "unknown" : t;
+        return `<option value="${escapeHtml(t)}">${escapeHtml(label)}</option>`;
+      }).join("");
+      if (types.includes(prev)) typeFilter.value = prev;
+    }
+
+    function matchesFilters(f) {
+      const tf = typeFilter.value;
+      if (tf) {
+        const t = (f.type || "unknown");
+        if (t !== tf) return false;
+      }
+
+      const sfRaw = sizeFilter.value.trim();
+      if (sfRaw !== "") {
+        const lim = Number(sfRaw);
+        if (Number.isFinite(lim)) {
+          const mode = sizeMode.value;
+          if (mode === "max" && Number(f.size) > lim) return false;
+          if (mode === "min" && Number(f.size) < lim) return false;
+        }
+      }
+      return true;
+    }
+
+    function render() {
+      const files = loadFiles();
+      updateTypeOptions(files);
+
+      const filtered = files.filter(matchesFilters).slice().sort((a,b)=>Number(b.addedAt)-Number(a.addedAt));
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="muted">Файлы не найдены</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(f => {
+        const name = escapeHtml(f.name || "");
+        const type = escapeHtml(f.type || "unknown");
+        const size = escapeHtml(String(f.size ?? ""));
+        const sizePretty = escapeHtml(formatBytes(f.size));
+        const id = escapeHtml(String(f.id));
+        const canView = typeof f.dataUrl === "string" && f.dataUrl.startsWith("data:");
+        const view = canView ? `<a href="${f.dataUrl}" target="_blank" rel="noopener">Просмотр</a>` : "";
+        return `
+          <div class="item">
+            <div class="name">${name} <span class="pill">${type}</span></div>
+            <div class="muted">${type}, ${size} байт (${sizePretty}) ${view ? " | " + view : ""}</div>
+            <div class="row" style="margin:8px 0 0;">
+              <button onclick="removeFile('${id}')">Удалить</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function removeFile(id) {
+      const files = loadFiles().filter(f => String(f.id) !== String(id));
+      saveFiles(files);
+      render();
+    }
+
+    function clearAll() {
+      if (!confirm("Удалить все файлы из localStorage?")) return;
+      localStorage.removeItem(LS_KEY);
+      setStatus("Очищено", false);
+      render();
+    }
+
+    function resetFilters() {
+      typeFilter.value = "";
+      sizeFilter.value = "";
+      sizeMode.value = "max";
+      render();
+    }
+
+    async function readAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ""));
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function addFiles(fileList) {
+      setStatus("", false);
+      const files = loadFiles();
+      const incoming = Array.from(fileList || []);
+      if (incoming.length === 0) return;
+
+      for (const file of incoming) {
+        try {
+          if (file.size > 3 * 1024 * 1024) {
+            setStatus("Некоторые файлы больше 3MB могут не сохраниться в localStorage", true);
+          }
+
+          const dataUrl = await readAsDataURL(file);
+          const item = {
+            id: (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + "_" + Math.random().toString(16).slice(2)),
+            name: file.name,
+            type: file.type || "unknown",
+            size: file.size,
+            addedAt: Date.now(),
+            dataUrl
+          };
+
+          const next = [item, ...files];
+          try {
+            saveFiles(next);
+            files.unshift(item);
+          } catch (e) {
+            alert("Файл не поместился в localStorage (слишком большой или недостаточно места)");
+            break;
+          }
+        } catch (e) {
+          alert("Ошибка чтения файла");
+          break;
+        }
+      }
+
+      render();
+    }
+
+    drop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      drop.classList.add("drag");
+    });
+
+    drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+
+    drop.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      drop.classList.remove("drag");
+      const dt = e.dataTransfer;
+      if (dt && dt.files) await addFiles(dt.files);
+    });
+
+    fileInput.addEventListener("change", async (e) => {
+      await addFiles(e.target.files);
+      fileInput.value = "";
+    });
+
+    window.onload = () => {
+      render();
+    };
+  </script>
+</body>
+</html>

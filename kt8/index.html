@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Канбан-доска</title>
+  <style>
+    body { font-family: Arial; padding: 16px; background: #f6f7fb; }
+    .top { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; max-width: 1100px; }
+    input { padding: 10px; border: 1px solid #d9d9e3; border-radius: 10px; min-width: 320px; }
+    button { padding: 10px 12px; border: 0; border-radius: 10px; cursor: pointer; background: #111827; color: #fff; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    .wrap { max-width: 1100px; margin-top: 14px; }
+    .board { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+    .col { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 12px; box-shadow: 0 8px 18px rgba(0,0,0,0.04); min-height: 420px; display: flex; flex-direction: column; }
+    .colHeader { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .colTitle { font-weight: 800; letter-spacing: 0.2px; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; color: #111827; }
+    .list { flex: 1; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 10px 10px; cursor: grab; box-shadow: 0 6px 14px rgba(0,0,0,0.06); }
+    .card:active { cursor: grabbing; }
+    .cardTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .text { font-size: 14px; line-height: 1.25; }
+    .x { cursor: pointer; user-select: none; font-weight: 900; padding: 0 6px; border-radius: 8px; color: #b00020; }
+    .x:hover { background: #fee2e2; }
+    .muted { color: #6b7280; font-size: 12px; margin-top: 8px; }
+    .dropHint { border: 2px dashed transparent; border-radius: 14px; padding: 8px; min-height: 60px; }
+    .col.highlight { outline: 3px solid #60a5fa; outline-offset: 2px; }
+    .card.dragging { opacity: 0.55; }
+    @media (max-width: 900px) { .board { grid-template-columns: 1fr; } input { min-width: 240px; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <input id="taskInput" placeholder="Новая задача...">
+    <button onclick="addTask()">Добавить</button>
+    <button class="secondary" onclick="resetBoard()">Сброс</button>
+    <span id="status" class="muted"></span>
+  </div>
+
+  <div class="wrap">
+    <div class="board">
+      <div class="col" data-col="todo">
+        <div class="colHeader">
+          <div class="colTitle">To Do</div>
+          <div class="badge" id="count_todo">0</div>
+        </div>
+        <div class="dropHint list" id="list_todo"></div>
+      </div>
+
+      <div class="col" data-col="progress">
+        <div class="colHeader">
+          <div class="colTitle">In Progress</div>
+          <div class="badge" id="count_progress">0</div>
+        </div>
+        <div class="dropHint list" id="list_progress"></div>
+      </div>
+
+      <div class="col" data-col="done">
+        <div class="colHeader">
+          <div class="colTitle">Done</div>
+          <div class="badge" id="count_done">0</div>
+        </div>
+        <div class="dropHint list" id="list_done"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LS_KEY = "kt8_kanban_state";
+    const statusEl = document.getElementById("status");
+    const inputEl = document.getElementById("taskInput");
+
+    let state = {
+      todo: [],
+      progress: [],
+      done: []
+    };
+
+    function uid() {
+      return (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + "_" + Math.random().toString(16).slice(2));
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function setStatus(t) {
+      statusEl.textContent = t || "";
+    }
+
+    function save() {
+      localStorage.setItem(LS_KEY, JSON.stringify(state));
+      setStatus("Сохранено");
+      setTimeout(() => setStatus(""), 800);
+    }
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (!data || typeof data !== "object") return;
+        state.todo = Array.isArray(data.todo) ? data.todo : [];
+        state.progress = Array.isArray(data.progress) ? data.progress : [];
+        state.done = Array.isArray(data.done) ? data.done : [];
+      } catch {}
+    }
+
+    function render() {
+      renderCol("todo");
+      renderCol("progress");
+      renderCol("done");
+      document.getElementById("count_todo").textContent = state.todo.length;
+      document.getElementById("count_progress").textContent = state.progress.length;
+      document.getElementById("count_done").textContent = state.done.length;
+      bindDnD();
+    }
+
+    function renderCol(col) {
+      const list = document.getElementById("list_" + col);
+      list.innerHTML = state[col].map(t => {
+        const id = escapeHtml(t.id);
+        const text = escapeHtml(t.text);
+        return `
+          <div class="card" draggable="true" data-id="${id}" data-col="${col}">
+            <div class="cardTop">
+              <div class="text">${text}</div>
+              <div class="x" onclick="deleteTask('${id}','${col}')">×</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      if (state[col].length === 0) {
+        list.innerHTML = `<div class="muted">Перетащите сюда задачу</div>`;
+      }
+    }
+
+    function addTask() {
+      const text = inputEl.value.trim();
+      if (!text) return;
+      state.todo.unshift({ id: uid(), text });
+      inputEl.value = "";
+      save();
+      render();
+    }
+
+    function deleteTask(id, col) {
+      state[col] = state[col].filter(t => t.id !== id);
+      save();
+      render();
+    }
+
+    function resetBoard() {
+      if (!confirm("Сбросить доску и очистить localStorage?")) return;
+      localStorage.removeItem(LS_KEY);
+      state = { todo: [], progress: [], done: [] };
+      setStatus("Сброшено");
+      render();
+    }
+
+    function findTaskById(id) {
+      for (const col of ["todo","progress","done"]) {
+        const idx = state[col].findIndex(t => t.id === id);
+        if (idx !== -1) return { col, idx, task: state[col][idx] };
+      }
+      return null;
+    }
+
+    let dragId = null;
+
+    function bindDnD() {
+      document.querySelectorAll(".card[draggable='true']").forEach(card => {
+        card.addEventListener("dragstart", (e) => {
+          dragId = card.getAttribute("data-id");
+          card.classList.add("dragging");
+          e.dataTransfer.setData("text/plain", dragId);
+          e.dataTransfer.effectAllowed = "move";
+        });
+
+        card.addEventListener("dragend", () => {
+          dragId = null;
+          card.classList.remove("dragging");
+          document.querySelectorAll(".col").forEach(c => c.classList.remove("highlight"));
+        });
+      });
+
+      document.querySelectorAll(".col").forEach(colEl => {
+        colEl.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          colEl.classList.add("highlight");
+          e.dataTransfer.dropEffect = "move";
+        });
+
+        colEl.addEventListener("dragleave", () => {
+          colEl.classList.remove("highlight");
+        });
+
+        colEl.addEventListener("drop", (e) => {
+          e.preventDefault();
+          colEl.classList.remove("highlight");
+
+          const targetCol = colEl.getAttribute("data-col");
+          const id = e.dataTransfer.getData("text/plain") || dragId;
+          if (!id) return;
+
+          const found = findTaskById(id);
+          if (!found) return;
+          if (found.col === targetCol) return;
+
+          state[found.col].splice(found.idx, 1);
+          state[targetCol].unshift(found.task);
+
+          save();
+          render();
+        });
+      });
+    }
+
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") addTask();
+    });
+
+    window.onload = () => {
+      load();
+      if (state.todo.length === 0 && state.progress.length === 0 && state.done.length === 0) {
+        state.todo = [
+          { id: uid(), text: "Пример задачи: перетащи меня" },
+          { id: uid(), text: "Добавь свою задачу сверху" }
+        ];
+        save();
+      }
+      render();
+    };
+  </script>
+</body>
+</html>

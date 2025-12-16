@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>КТ №3 IndexedDB</title>
+  <style>
+    body { font-family: Arial; padding: 16px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, button { padding: 6px; }
+    table { border-collapse: collapse; width: 650px; margin-top: 12px; }
+    th, td { border: 1px solid #ccc; padding: 8px; }
+    .action { cursor: pointer; color: #0b5bd3; text-decoration: underline; margin-right: 10px; user-select: none; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h3>КТ №3. IndexedDB</h3>
+
+  <div class="controls">
+    <input id="keyInput" placeholder="Ключ">
+    <input id="valueInput" placeholder="Значение">
+    <button onclick="saveItem()">Добавить</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Ключ</th>
+        <th>Значение</th>
+        <th>Изменить</th>
+        <th>Удалить</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+
+  <script>
+    const dbName = "kt3_db";
+    const tableName = "tableName";
+    let db;
+
+    const request = indexedDB.open(dbName, 1);
+
+    request.onupgradeneeded = (event) => {
+      const database = event.target.result;
+      if (!database.objectStoreNames.contains(tableName)) {
+        database.createObjectStore(tableName, { keyPath: "key" });
+      }
+    };
+
+    request.onsuccess = (event) => {
+      db = event.target.result;
+      updateTable();
+    };
+
+    request.onerror = (event) => {
+      console.error(event.target.error);
+    };
+
+    function updateTable() {
+      const tbody = document.getElementById("tbody");
+      tbody.innerHTML = "";
+
+      if (!db) return;
+
+      const tx = db.transaction(tableName, "readonly");
+      const store = tx.objectStore(tableName);
+      const req = store.getAll();
+
+      req.onsuccess = () => {
+        const items = req.result || [];
+
+        if (items.length === 0) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 4;
+          td.className = "muted";
+          td.textContent = "Записей нет";
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+          return;
+        }
+
+        items.sort((a, b) => String(a.key).localeCompare(String(b.key)));
+
+        for (const item of items) {
+          const tr = document.createElement("tr");
+
+          const tdKey = document.createElement("td");
+          tdKey.textContent = item.key;
+
+          const tdVal = document.createElement("td");
+          tdVal.textContent = item.value;
+          tdVal.contentEditable = "true";
+          tdVal.id = "val_" + item.key;
+
+          const tdUpd = document.createElement("td");
+          tdUpd.innerHTML = `<span class='action' onclick='updateItem("${escapeAttr(item.key)}")'>Изменить</span>`;
+
+          const tdDel = document.createElement("td");
+          tdDel.innerHTML = `<span class='action' onclick='deleteItem("${escapeAttr(item.key)}")'>Удалить</span>`;
+
+          tr.appendChild(tdKey);
+          tr.appendChild(tdVal);
+          tr.appendChild(tdUpd);
+          tr.appendChild(tdDel);
+
+          tbody.appendChild(tr);
+        }
+      };
+    }
+
+    function saveItem() {
+      const key = document.getElementById("keyInput").value.trim();
+      const value = document.getElementById("valueInput").value;
+
+      if (!key) {
+        alert("Введите ключ");
+        return;
+      }
+      if (!db) return;
+
+      const tx = db.transaction(tableName, "readwrite");
+      const store = tx.objectStore(tableName);
+      const req = store.put({ key, value });
+
+      req.onsuccess = () => {
+        alert("Запись успешно добавлена");
+        updateTable();
+      };
+
+      req.onerror = (e) => {
+        alert("Ошибка при добавлении");
+        console.error(e.target.error);
+      };
+    }
+
+    function updateItem(key) {
+      if (!db) return;
+
+      const cell = document.getElementById("val_" + key);
+      const newValue = cell ? cell.textContent : "";
+
+      const tx = db.transaction(tableName, "readwrite");
+      const store = tx.objectStore(tableName);
+      const req = store.put({ key, value: newValue });
+
+      req.onsuccess = () => {
+        alert("Запись успешно изменена");
+        updateTable();
+      };
+
+      req.onerror = (e) => {
+        alert("Ошибка при изменении");
+        console.error(e.target.error);
+      };
+    }
+
+    function deleteItem(key) {
+      if (!db) return;
+
+      const tx = db.transaction(tableName, "readwrite");
+      const store = tx.objectStore(tableName);
+      const req = store.delete(key);
+
+      req.onsuccess = () => {
+        alert("Запись успешно удалена");
+        updateTable();
+      };
+
+      req.onerror = (e) => {
+        alert("Ошибка при удалении");
+        console.error(e.target.error);
+      };
+    }
+
+    function escapeAttr(s) {
+      return String(s).replace(/\\/g, "\\\\").replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>

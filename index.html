@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTML5 API — КТ</title>
+  <style>
+    body { font-family: Arial; margin: 0; background: #f6f7fb; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 18px; }
+    h2 { margin: 0 0 12px; }
+    .muted { color: #6b7280; font-size: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 14px; box-shadow: 0 8px 18px rgba(0,0,0,0.04); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .title { font-weight: 800; }
+    .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    a.btn { display: inline-block; text-decoration: none; padding: 9px 12px; border-radius: 12px; border: 1px solid #d1d5db; color: #111827; background: #fff; }
+    a.btn.primary { background: #111827; color: #fff; border-color: #111827; }
+    a.btn.warn { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .desc { margin-top: 8px; color: #374151; font-size: 13px; line-height: 1.35; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; color: #111827; font-size: 12px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    input { padding: 10px; border-radius: 12px; border: 1px solid #d1d5db; min-width: 260px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } input { min-width: 200px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h2>HTML5 API — Контрольные</h2>
+        <div class="muted">Открывай этот файл и выбирай нужную КТ</div>
+      </div>
+      <div class="row">
+        <span class="pill" id="baseUrl"></span>
+      </div>
+    </div>
+
+    <div class="row">
+      <input id="search" placeholder="Поиск (fetch, worker, canvas...)" oninput="render()">
+      <span class="muted" id="count"></span>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    const items = [
+      { id: "kt2",  title: "КТ2 — WebStorage + таблица", desc: "localStorage/sessionStorage, CRUD, таблица" },
+      { id: "kt3",  title: "КТ3 — IndexedDB", desc: "IndexedDB CRUD, редактирование" },
+      { id: "kt4",  title: "КТ4 — Геолокация и хранилища", desc: "Geolocation + LocalStorage + IndexedDB" },
+      { id: "kt5",  title: "КТ5 — Аудио, Видео, Canvas", desc: "media API, анимация, обработка изображений" },
+      { id: "kt6",  title: "КТ6 — Fetch, WebSocket, SSE", desc: "JSONPlaceholder + Socket.io + SSE", server: true },
+      { id: "kt7",  title: "КТ7 — Локальное файловое хранилище", desc: "Drag&Drop, фильтрация, LocalStorage" },
+      { id: "kt8",  title: "КТ8 — Канбан-доска", desc: "Drag&Drop, карточки, localStorage" },
+      { id: "kt9",  title: "КТ9 — Управление устройствами", desc: "FileReader, Drag&Drop, Geolocation, Camera" },
+      { id: "kt10", title: "КТ10 — Мини-SPA", desc: "History API, навигация без перезагрузки" },
+      { id: "kt11", title: "КТ11 — Web Workers", desc: "Canvas, Workers, Notifications" }
+    ];
+
+    const grid = document.getElementById("grid");
+    const search = document.getElementById("search");
+    const count = document.getElementById("count");
+
+    function norm(s) {
+      return String(s || "").toLowerCase().trim();
+    }
+
+    function render() {
+      const q = norm(search.value);
+      const filtered = items.filter(x => {
+        const t = norm(x.title);
+        const d = norm(x.desc);
+        const i = norm(x.id);
+        return !q || t.includes(q) || d.includes(q) || i.includes(q);
+      });
+
+      count.textContent = `Найдено: ${filtered.length}`;
+
+      grid.innerHTML = filtered.map(x => {
+        const local = `./${x.id}/index.html`;
+        const serverBtn = x.server
+          ? `<a class="btn warn" href="http://localhost:3000" target="_blank">Открыть сервер</a>`
+          : ``;
+
+        return `
+          <div class="card">
+            <div class="top">
+              <div class="title">${escapeHtml(x.title)}</div>
+              <div class="pill">${escapeHtml(x.id)}</div>
+            </div>
+            <div class="desc">${escapeHtml(x.desc)}</div>
+            <div class="btns" style="margin-top:12px;">
+              <a class="btn primary" href="${local}">Открыть</a>
+              ${serverBtn}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    window.onload = () => {
+      document.getElementById("baseUrl").textContent = "Base: " + location.origin;
+      render();
+    };
+  </script>
+</body>
+</html>
